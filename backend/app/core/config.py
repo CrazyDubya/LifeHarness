@@ -7,8 +7,15 @@ DEV_SECRET_KEY = "dev-secret-key-change-in-production"
 
 
 class Settings(BaseSettings):
-    # Database
+    # Database. DATABASE_URL wins when set; otherwise, when POSTGRES_HOST is set,
+    # the URL is built from the POSTGRES_* fields so a password with characters
+    # such as @ or / is escaped correctly.
     DATABASE_URL: str = "sqlite:///./lifeharness.db"
+    POSTGRES_HOST: Optional[str] = None
+    POSTGRES_PORT: int = 5432
+    POSTGRES_USER: str = "lifeharness"
+    POSTGRES_PASSWORD: Optional[str] = None
+    POSTGRES_DB: str = "lifeharness"
 
     # JWT
     SECRET_KEY: str = DEV_SECRET_KEY
@@ -51,6 +58,21 @@ class Settings(BaseSettings):
             if isinstance(cors, str):
                 values['CORS_ORIGINS'] = [origin.strip() for origin in cors.split(',')]
         return values
+
+    @model_validator(mode='after')
+    def build_database_url_from_parts(self):
+        if "DATABASE_URL" not in self.model_fields_set and self.POSTGRES_HOST:
+            from sqlalchemy.engine import URL
+
+            self.DATABASE_URL = URL.create(
+                drivername="postgresql",
+                username=self.POSTGRES_USER,
+                password=self.POSTGRES_PASSWORD,
+                host=self.POSTGRES_HOST,
+                port=self.POSTGRES_PORT,
+                database=self.POSTGRES_DB,
+            ).render_as_string(hide_password=False)
+        return self
 
     @model_validator(mode='after')
     def refuse_dev_secret_in_production(self):
